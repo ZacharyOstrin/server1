@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Block Buddies</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#1d2a35;--line:#344858;--text:#eef6fa;--muted:#a9bbc6;--accent:#7dd3a7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+header{padding:14px 18px;background:#17232d;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}small,.muted{color:var(--muted)}main{max-width:1100px;margin:auto;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}
+canvas{display:block;width:100%;height:auto;aspect-ratio:16/10;background:#7da9a1;border:2px solid var(--line);border-radius:10px;image-rendering:pixelated}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+button,input{font:inherit;border-radius:7px;border:1px solid var(--line);padding:8px;background:#101a22;color:var(--text)}
+button{cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.row input{min-width:0;flex:1;width:100px}
+#status{font-size:13px;color:var(--muted);margin-top:8px;min-height:34px}
+#palette{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}.swatch{height:36px;border:2px solid #ffffff33;padding:0}.swatch.active{outline:2px solid white}
+#players{font-size:13px;line-height:1.8}.hint{font-size:12px;color:var(--muted);line-height:1.5}
+@media(max-width:760px){main{grid-template-columns:1fr}aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px} .panel{margin:0}}
+</style>
+</head>
+<body>
+<header><h1>🧱 Block Buddies</h1><small>A tiny shared building world</small></header>
+<main>
+<section>
+<canvas id="world" width="800" height="500" aria-label="Block Buddies game world"></canvas>
+<div class="panel">
+  <b>How to play</b>
+  <div class="hint">Move with WASD or arrow keys. Click a nearby tile to place your selected block. Right-click a nearby tile to remove it. Your world is saved in this browser.</div>
+</div>
+</section>
+<aside>
+<div class="panel">
+<b>Multiplayer</b>
+<div class="hint">Host a room and share its code with a friend. They enter the code and choose Join. Multiplayer needs the PeerJS connection service to be reachable on your network.</div>
+<div class="row"><button id="host">Host room</button><button id="copy" disabled>Copy code</button></div>
+<div class="row"><input id="room" placeholder="Friend's room code" autocomplete="off"><button id="join">Join</button></div>
+<div id="status">Starting local world…</div>
+<div id="players"></div>
+</div>
+<div class="panel">
+<b>Block palette</b>
+<div id="palette"></div>
+<div class="hint" style="margin-top:8px">Selected block: <span id="selected">Grass</span></div>
+</div>
+<div class="panel">
+<b>World</b>
+<div class="row"><button id="reset">New world</button></div>
+<div class="hint">This is an early prototype. Keep the room code private to your group.</div>
+</div>
+</aside>
+</main>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(()=>{
+const canvas=document.getElementById('world'),ctx=canvas.getContext('2d'),T=25,C=32,R=20;
+const types=[['Grass','#62a85b'],['Dirt','#94613f'],['Stone','#87939b'],['Water','#398dcc'],['Sand','#d9c27a'],['Wood','#a56d3f'],['Leaves','#3e874d'],['Flower','#df83ad']];
+let selected=0,world=[],keys={},players={},connections=[],peer=null,isHost=false,localId='local',roomCode='',lastSend=0;
+const status=document.getElementById('status'),palette=document.getElementById('palette');
+function say(s){status.textContent=s}
+function makeWorld(){world=Array.from({length:R},(_,y)=>Array.from({length:C},(_,x)=>{let n=Math.sin(x*.43)*Math.cos(y*.37)+Math.sin((x+y)*.19);return n<-.72?3:n>.95?4:0}));for(let i=0;i<55;i++){let x=2+Math.random()*(C-4)|0,y=2+Math.random()*(R-4)|0;if(world[y][x]===0)world[y][x]=Math.random()<.6?6:7}save()}
+function save(){try{localStorage.setItem('block-buddies-world',JSON.stringify(world))}catch{}}
+try{let w=JSON.parse(localStorage.getItem('block-buddies-world'));if(Array.isArray(w)&&w.length===R)world=w;else makeWorld()}catch{makeWorld()}
+const me={x:Math.floor(C/2),y:Math.floor(R/2),color:'#f4f0a0',name:'You'};
+players[localId]=me;
+types.forEach((b,i)=>{let el=document.createElement('button');el.className='swatch';el.style.background=b[1];el.title=b[0];el.setAttribute('aria-label',b[0]);el.onclick=()=>{selected=i;document.getElementById('selected').textContent=b[0];document.querySelectorAll('.swatch').forEach((e,j)=>e.classList.toggle('active',j===i))};palette.append(el)});
+palette.firstChild.classList.add('active');
+function draw(){ctx.clearRect(0,0,canvas.width,canvas.height);for(let y=0;y<R;y++)for(let x=0;x<C;x++){let v=world[y][x];ctx.fillStyle=types[v][1];ctx.fillRect(x*T,y*T,T,T);ctx.strokeStyle='#17232d22';ctx.strokeRect(x*T,y*T,T,T);if(v===7){ctx.fillStyle='#fff2a8';ctx.fillRect(x*T+11,y*T+7,4,4)}}
+for(let [id,p] of Object.entries(players)){ctx.fillStyle=p.color||'#fff';ctx.fillRect(p.x*T+4,p.y*T+4,T-8,T-8);ctx.fillStyle='#13212a';ctx.font='11px system-ui';ctx.textAlign='center';ctx.fillText(p.name||'Friend',p.x*T+T/2,p.y*T-2)}
+requestAnimationFrame(draw)}
+draw();
+function broadcast(data){connections.forEach(c=>{if(c.open)try{c.send(data)}catch{}})}
+function move(dx,dy){let nx=Math.max(0,Math.min(C-1,me.x+dx)),ny=Math.max(0,Math.min(R-1,me.y+dy));if(world[ny][nx]===3)return;me.x=nx;me.y=ny;broadcast({type:'pos',id:localId,p:{...me}})}
+addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();if(e.repeat)return;let k=e.key.toLowerCase();if(k==='w'||k==='arrowup')move(0,-1);if(k==='s'||k==='arrowdown')move(0,1);if(k==='a'||k==='arrowleft')move(-1,0);if(k==='d'||k==='arrowright')move(1,0)});
+function tileFrom(e){let r=canvas.getBoundingClientRect();return{x:Math.floor((e.clientX-r.left)/r.width*canvas.width/T),y:Math.floor((e.clientY-r.top)/r.height*canvas.height/T)}}
+canvas.addEventListener('click',e=>{let p=tileFrom(e);if(p.x<0||p.y<0||p.x>=C||p.y>=R||Math.abs(p.x-me.x)>3||Math.abs(p.y-me.y)>3)return;world[p.y][p.x]=selected;save();broadcast({type:'tile',x:p.x,y:p.y,v:selected})});
+canvas.addEventListener('contextmenu',e=>{e.preventDefault();let p=tileFrom(e);if(p.x<0||p.y<0||p.x>=C||p.y>=R||Math.abs(p.x-me.x)>3||Math.abs(p.y-me.y)>3)return;world[p.y][p.x]=0;save();broadcast({type:'tile',x:p.x,y:p.y,v:0})});
+function updateList(){document.getElementById('players').textContent='Players: '+Object.values(players).map(p=>p.name||'Friend').join(', ')}
+function apply(data){if(!data||typeof data!=='object')return;if(data.type==='pos'&&data.id!==localId){players[data.id]=data.p;updateList()}if(data.type==='tile'&&data.x>=0&&data.x<C&&data.y>=0&&data.y<R){world[data.y][data.x]=data.v;save()}if(data.type==='snapshot'&&Array.isArray(data.world)){world=data.world;save();Object.assign(players,data.players||{});updateList()}}
+function wire(conn,hostSide){connections.push(conn);conn.on('open',()=>{if(hostSide)conn.send({type:'snapshot',world,players});say('Connected! Share your room code with friends.');});conn.on('data',apply);conn.on('close',()=>say('A player disconnected.'));conn.on('error',()=>say('Connection error. Try again.'))}
+document.getElementById('host').onclick=()=>{if(!window.Peer){say('The multiplayer library did not load on this network. Local play still works.');return}if(peer)peer.destroy();isHost=true;peer=new Peer();say('Creating room…');peer.on('open',id=>{localId=id;roomCode=id;document.getElementById('room').value=id;document.getElementById('copy').disabled=false;players={};players[localId]=me;updateList();say('Room ready. Copy the code and send it to a friend.');});peer.on('connection',c=>wire(c,true));peer.on('error',e=>say('Could not host: '+e.type+'. Local play still works.'))};
+document.getElementById('join').onclick=()=>{let id=document.getElementById('room').value.trim();if(!id){say('Enter a room code first.');return}if(!window.Peer){say('The multiplayer library did not load on this network.');return}if(peer)peer.destroy();isHost=false;peer=new Peer();say('Connecting…');peer.on('open',myId=>{localId=myId;let c=peer.connect(id,{reliable:true});wire(c,false);c.on('open',()=>{players[localId]=me;broadcast({type:'pos',id:localId,p:me});say('Connected to the room!');});});peer.on('error',e=>say('Could not join: '+e.type+'. Check the code and try again.'))};
+document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(roomCode);say('Room code copied!')}catch{say('Room code: '+roomCode)}};
+document.getElementById('reset').onclick=()=>{if(!confirm('Start a new world in this browser?'))return;makeWorld();broadcast({type:'snapshot',world,players})};
+updateList();
+})();
+</script>
+</body></html>
